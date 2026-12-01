@@ -8,6 +8,7 @@ use Illuminate\Validation\ValidationException;
 use Peppermint\Mailbox\Contracts\Mailbox;
 use Peppermint\Mailbox\Folders\Ordnerliste;
 use Peppermint\Mailbox\Http\HandlesMailboxActions;
+use Symfony\Component\HttpFoundation\Response;
 use Symfony\Component\HttpKernel\Exception\HttpException;
 
 /**
@@ -520,4 +521,65 @@ it('holt die Ordnerliste beim zweiten Mal nicht erneut', function () {
     // `once()` oben ist die Behauptung: Ein zweiter Aufruf am Postfach waere
     // ein Fehlschlag der Attrappe.
     expect($zweite)->toBe($erste);
+});
+
+/*
+ * ANHANG-VORSCHAU (B3, AI Brain #10498).
+ *
+ * Bastian am 01.12.2026: „Wir müssen nur darauf achten, dass wir die Dinge
+ * auch wirklich lesen." Bisher ging jeder Anhang als Download hinaus. Mit
+ * `inline=1` kommen PDF und Rasterbilder zum Ansehen — abgeschottet:
+ * `Content-Security-Policy: sandbox; default-src 'none'` und `nosniff`.
+ * Gemessen (Chromium 155): ein PDF rendert mit diesem Kopf, auch im iframe,
+ * und es geht keine Anfrage an eine fremde Adresse hinaus.
+ *
+ * Alles andere — HTML, SVG, Office, unbekannt — bleibt Download, auch mit
+ * `inline=1`: Diese Typen koennen Skript tragen oder nachladen.
+ */
+function anhangPostfach(string $mime, string $name = 'beleg.pdf'): Mailbox
+{
+    $postfach = Mockery::mock(Mailbox::class);
+    $postfach->shouldReceive('attachment')->andReturn([
+        'filename' => $name,
+        'mime_type' => $mime,
+        'contents' => 'INHALT',
+    ]);
+
+    return $postfach;
+}
+
+function anhangHolen(Mailbox $postfach, array $query): Response
+{
+    $r = Request::create('/', 'GET', array_merge(['folder' => 'INBOX'], $query));
+
+    return (new TestControllerFuerAktionen($postfach))->downloadAttachment($r, 1, '7', 0);
+}
+
+it('liefert ein PDF mit inline=1 zum Ansehen aus, abgeschottet', function () {
+    $antwort = anhangHolen(anhangPostfach('application/pdf'), ['inline' => '1']);
+
+    expect($antwort->headers->get('Content-Disposition'))->toStartWith('inline')
+        ->and($antwort->headers->get('Content-Type'))->toBe('application/pdf')
+        ->and($antwort->headers->get('X-Content-Type-Options'))->toBe('nosniff')
+        ->and($antwort->headers->get('Content-Security-Policy'))->toContain('sandbox')
+        ->and($antwort->headers->get('Content-Security-Policy'))->toContain("default-src 'none'");
+});
+
+it('liefert ein Rasterbild mit inline=1 zum Ansehen aus', function () {
+    $antwort = anhangHolen(anhangPostfach('image/png', 'foto.png'), ['inline' => '1']);
+
+    expect($antwort->headers->get('Content-Disposition'))->toStartWith('inline')
+        ->and($antwort->headers->get('Content-Security-Policy'))->toContain('sandbox');
+});
+
+it('gibt SVG, HTML und Unbekanntes auch mit inline=1 nur als Download', function (string $mime) {
+    $antwort = anhangHolen(anhangPostfach($mime, 'datei'), ['inline' => '1']);
+
+    expect($antwort->headers->get('Content-Disposition'))->toStartWith('attachment');
+})->with(['image/svg+xml', 'text/html', 'application/octet-stream', 'application/vnd.ms-excel', '']);
+
+it('bleibt ohne inline=1 ein Download, auch fuer ein PDF', function () {
+    $antwort = anhangHolen(anhangPostfach('application/pdf'), []);
+
+    expect($antwort->headers->get('Content-Disposition'))->toStartWith('attachment');
 });

@@ -171,14 +171,25 @@ trait HandlesMailboxActions
      * kaputte Mail hat gar keinen Namen. Die Position ist das Einzige, was
      * eindeutig ist.
      *
-     * `Content-Disposition: attachment` ist Absicht: Ein PDF, das der Browser
-     * selbst oeffnet, kann Schriftarten und Bilder nachladen — und ein
-     * praeparierter Anhang bekaeme damit den Kontext dieser Anwendung. Wer die
-     * Datei ansehen will, oeffnet sie aus dem Download.
+     * `Content-Disposition: attachment` ist die Vorgabe: Eine Datei, die der
+     * Browser selbst oeffnet, liefe sonst im Kontext dieser Anwendung — ein
+     * praeparierter Anhang koennte Skript ausfuehren oder nachladen.
+     *
+     * ## Ansehen statt herunterladen: `inline=1` (AI Brain #10498)
+     *
+     * Fuer PDF und Rasterbilder — und NUR dafuer ({@see self::VORSCHAU_TYPEN})
+     * — kommt die Datei mit `inline=1` zum Ansehen, und zwar abgeschottet:
+     * `Content-Security-Policy: sandbox; default-src 'none'` gibt ihr einen
+     * eigenen, leeren Ursprung ohne Skript und ohne Nachladen, `nosniff` haelt
+     * den Browser beim angegebenen Typ. Gemessen am 01.12.2026 (Chromium
+     * 155): Ein PDF rendert mit diesem Kopf, auch im iframe, und es geht
+     * keine Anfrage an eine fremde Adresse hinaus. SVG, HTML, Office-Dateien
+     * und alles Unbekannte bleiben Download, auch mit `inline=1`: Sie koennen
+     * Skript tragen oder nachladen.
      */
     public function downloadAttachment(Request $request, int $account, int|string $uid, int $index): StreamedResponse|JsonResponse
     {
-        $daten = $request->validate(['folder' => ['required', 'string']]);
+        $daten = $request->validate(['folder' => ['required', 'string'], 'inline' => ['sometimes', 'boolean']]);
 
         $anhang = $this->mailboxFor($account)->attachment($daten['folder'], $uid, $index);
 
@@ -186,17 +197,30 @@ trait HandlesMailboxActions
             abort(404, 'Diesen Anhang gibt es nicht (mehr).');
         }
 
+        $typ = $anhang['mime_type'] !== '' ? $anhang['mime_type'] : 'application/octet-stream';
+        $ansehen = ($daten['inline'] ?? false)
+            && in_array(strtolower(trim(explode(';', $typ)[0])), self::VORSCHAU_TYPEN, true);
+
         return response()->streamDownload(
             static function () use ($anhang): void {
                 echo $anhang['contents'];
             },
             $anhang['filename'] !== '' ? $anhang['filename'] : 'anhang',
-            [
-                'Content-Type' => $anhang['mime_type'] !== '' ? $anhang['mime_type'] : 'application/octet-stream',
+            array_merge([
+                'Content-Type' => $typ,
                 'X-Content-Type-Options' => 'nosniff',
-            ],
+            ], $ansehen ? ['Content-Security-Policy' => "sandbox; default-src 'none'"] : []),
+            $ansehen ? 'inline' : 'attachment',
         );
     }
+
+    /**
+     * Was mit `inline=1` zum Ansehen ausgeliefert wird — PDF und Rasterbilder.
+     * Kein SVG: Es ist ein Dokument, das Skript tragen kann.
+     *
+     * @var list<string>
+     */
+    private const VORSCHAU_TYPEN = ['application/pdf', 'image/png', 'image/jpeg', 'image/gif', 'image/webp'];
 
     /**
      * Die Ordnerliste dieses Postfachs — gemerkt, statt jedes Mal geholt.
