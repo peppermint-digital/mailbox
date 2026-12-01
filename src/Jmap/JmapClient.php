@@ -614,7 +614,97 @@ class JmapClient implements Mailbox
 
         [$mails, $gesamt] = $this->find(array_merge($criteria->toJmapFilter(), ['inMailbox' => $ordner['id']]), $limit);
 
+        if ($mails === [] && $criteria->messageId !== null) {
+            [$mails, $gesamt] = $this->nachMessageIdAbgehen($ordner['id'], $criteria, $limit);
+        }
+
         return [array_map(fn (array $m): array => $this->formatter->summary($m), $mails), $gesamt];
+    }
+
+    /**
+     * Wie viele Mails eines Ordners hoechstens nach einer Message-ID abgegangen werden.
+     *
+     * Je Mail reisen nur `id` und `messageId` — 2000 sind acht kleine
+     * Anfragen. Wer mehr braucht, hat ein Postfach, in dem die Mail ohnehin
+     * nicht mehr im Posteingang liegt.
+     */
+    private const MESSAGE_ID_ABGANG = 2000;
+
+    private const MESSAGE_ID_SEITE = 250;
+
+    /**
+     * Die Mail zu einer Message-ID — ohne den `header`-Filter (Bug #1651).
+     *
+     * RFC 8621 sieht `header` vor, und {@see Criteria::toJmapFilter()} nimmt
+     * ihn. Unser Stalwart wertet ihn aber nicht aus: Gemessen am 01.12.2026
+     * gab `header: ['Message-ID', …]` in jeder Schreibweise 0 Treffer, sogar
+     * `header: ['Subject', 'Gronau']` — waehrend `subject: 'Gronau'` dieselbe
+     * Mail fand. Eine Volltextsuche nach der Message-ID trifft dort auch nicht.
+     * Ohne diesen Weg „liegt" jede JMAP-Mail nicht im Ordner, sobald jemand sie
+     * ueber ihre Message-ID sucht — und angeheftet wird nichts.
+     *
+     * Also der Weg, den jeder Server kann: den Ordner mit den uebrigen
+     * Kriterien abfragen, je Seite nur Kennung und Message-ID holen und hier
+     * vergleichen. Entschieden wird an der Message-ID, woertlich ohne Klammern.
+     * Nur wenn der Filter LEER bleibt — wo er wirkt, kostet es nichts.
+     *
+     * @return array{0: list<array<string, mixed>>, 1: int}
+     */
+    private function nachMessageIdAbgehen(string $ordnerId, Criteria $criteria, int $limit): array
+    {
+        $filter = $criteria->toJmapFilter();
+        unset($filter['header']);
+        $filter['inMailbox'] = $ordnerId;
+
+        $treffer = [];
+
+        for ($position = 0; $position < self::MESSAGE_ID_ABGANG; $position += self::MESSAGE_ID_SEITE) {
+            $antwort = $this->call([
+                ['Email/query', [
+                    'accountId' => $this->session()->accountId,
+                    'filter' => $filter,
+                    'sort' => [['property' => 'receivedAt', 'isAscending' => false]],
+                    'position' => $position,
+                    'limit' => self::MESSAGE_ID_SEITE,
+                ], 'q0'],
+                ['Email/get', [
+                    'accountId' => $this->session()->accountId,
+                    '#ids' => ['resultOf' => 'q0', 'name' => 'Email/query', 'path' => '/ids'],
+                    'properties' => ['id', 'messageId'],
+                ], 'g0'],
+            ]);
+
+            $seite = $this->antwortZu($antwort, 'g0')['list'] ?? [];
+
+            foreach ($seite as $mail) {
+                foreach ((array) ($mail['messageId'] ?? []) as $kennung) {
+                    if (trim(trim((string) $kennung), '<>') === $criteria->messageId) {
+                        $treffer[] = (string) $mail['id'];
+
+                        break;
+                    }
+                }
+            }
+
+            if (count($treffer) >= $limit || count($seite) < self::MESSAGE_ID_SEITE) {
+                break;
+            }
+        }
+
+        if ($treffer === []) {
+            return [[], 0];
+        }
+
+        $antwort = $this->call([['Email/get', [
+            'accountId' => $this->session()->accountId,
+            'ids' => array_slice($treffer, 0, $limit),
+            'properties' => self::SUMMARY_PROPERTIES,
+            'bodyProperties' => self::BODY_PROPERTIES,
+        ], 'g1']]);
+
+        $mails = $this->antwortZu($antwort, 'g1')['list'] ?? [];
+
+        return [$mails, count($mails)];
     }
 
     /**
