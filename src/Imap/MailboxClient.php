@@ -995,7 +995,17 @@ class MailboxClient implements Mailbox
             return [];
         }
 
-        return $this->cheapRowsFrom($folder, fn ($abfrage) => $abfrage->uid(1, $bis)->newest(), $limit);
+        $zeilen = $this->cheapRowsFrom($folder, fn ($abfrage) => $abfrage->uid(1, $bis)->newest(), $limit);
+
+        /*
+         * Der Vertrag sagt „newest first". `newest()` waehlt die juengsten N
+         * aus, aber der Server liefert UID FETCH in UID-Reihenfolge zurueck —
+         * gemessen an einem echten Postfach: [53885, 53900, 53904]. Also hier
+         * sortieren, nicht dem Server glauben.
+         */
+        usort($zeilen, fn (array $a, array $b): int => (int) ($b['uid'] ?? 0) <=> (int) ($a['uid'] ?? 0));
+
+        return $zeilen;
     }
 
     /**
@@ -1270,10 +1280,14 @@ class MailboxClient implements Mailbox
 
             $treffer = [];
 
-            foreach ($ordner->messages()->newest()->text($token)->withHeaders()->limit($limit)->get() as $nachricht) {
-                // Die Volltextsuche ist alles, was IMAP hat — sie trifft auch
-                // eine Mail, die den Token nur zitiert. Entschieden wird an
-                // der Message-ID.
+            /*
+             * In der KOPFZEILE suchen, nicht im Volltext: TEXT fand bei
+             * Office 365 die Message-ID aelterer Mails nicht, HEADER
+             * Message-ID fand dieselbe Mail (gemessen 01.12.2026, gemeldet von
+             * aibrain-mail-verschieben). HEADER trifft auch Teilstuecke —
+             * entschieden wird deshalb weiter an der Message-ID.
+             */
+            foreach ($ordner->messages()->newest()->header('Message-ID', $token)->withHeaders()->limit($limit)->get() as $nachricht) {
                 $messageId = $nachricht->messageId();
 
                 if ($messageId !== null && str_contains($messageId, $token)) {

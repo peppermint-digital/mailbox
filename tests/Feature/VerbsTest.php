@@ -117,6 +117,24 @@ describe('Token-Suche (IMAP)', function () {
 
         expect($klient->findByToken('Sent', $token))->toBe([7]);
     });
+
+    /*
+     * P2 (gemeldet von aibrain-mail-verschieben, 01.12.2026): Die Volltextsuche
+     * (TEXT) fand bei Office 365 die Message-ID aelterer Mails NICHT — die
+     * Suche in der Kopfzeile (HEADER Message-ID) fand dieselbe Mail. Gesucht
+     * wird deshalb dort, wo das Token steht. HEADER trifft auch Teilstuecke,
+     * entschieden wird weiter an der Message-ID.
+     */
+    it('sucht das Token in der Kopfzeile Message-ID und nicht im Volltext', function () {
+        $token = 'abc-123-token';
+        $ordner = suchOrdner('Sent', ['\\Sent'], [
+            kettenNachricht(7, 'Probe', '2026-09-05T10:00:00+00:00', "<probe.{$token}@example.test>"),
+        ]);
+
+        expect(verbKlient([$ordner])->findByToken('Sent', $token))->toBe([7])
+            ->and($ordner->gesucht['header'] ?? null)->toBe(['Message-ID', $token])
+            ->and($ordner->gesucht)->not->toHaveKey('text');
+    });
 });
 
 describe('Verbindungstest', function () {
@@ -394,6 +412,25 @@ describe('was seit dem letzten Lauf dazukam', function () {
             ->and($zeilen)->toHaveCount(1)
             // Kein IMAP-Objekt nach draussen.
             ->and($zeilen[0])->not->toHaveKey('message');
+    });
+
+    /*
+     * P1 (gemeldet von aibrain-mail-verschieben, 01.12.2026): Der Vertrag sagt
+     * „newest first" — geliefert wurde aufsteigend, gemessen an einem echten
+     * Postfach: olderThan(53905, 3) -> [53885, 53900, 53904]. Der Server gibt
+     * UID FETCH in UID-Reihenfolge zurueck, egal wie gefragt wurde.
+     */
+    it('liefert rueckwaerts die neueste zuerst, wie der Vertrag sagt', function () {
+        // Aufsteigend, wie der Server sie liefert.
+        $ordner = suchOrdner('INBOX', [], [
+            kettenNachricht(5, 'alt', '2026-09-01T10:00:00+00:00', '<a@x>'),
+            kettenNachricht(8, 'mittel', '2026-09-02T10:00:00+00:00', '<b@x>'),
+            kettenNachricht(9, 'juenger', '2026-09-03T10:00:00+00:00', '<c@x>'),
+        ]);
+
+        $zeilen = verbKlientMitFormatierer([$ordner])->olderThan('INBOX', 10, 3);
+
+        expect(array_column($zeilen, 'uid'))->toBe([9, 8, 5]);
     });
 
     it('geht rueckwaerts nicht unter uid 1 — und fragt dann gar nicht erst', function () {

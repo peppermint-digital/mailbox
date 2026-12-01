@@ -304,10 +304,12 @@ interface Mailbox
      * Finds messages whose Message-ID carries this token.
      *
      * For probes: a product that files a copy of its own and wants to find it
-     * again puts a unique token in the Message-ID. The search is a full-text
-     * one because that is all IMAP offers — so every hit is checked against
-     * the Message-ID afterwards, or a mail that merely quotes the token would
-     * be taken for the probe.
+     * again puts a unique token in the Message-ID. Over IMAP the search runs
+     * on the Message-ID header (a full-text search missed older mail on
+     * Office 365); over JMAP it is a full-text one. Either way the server may
+     * match more than asked — a header search matches substrings, a text
+     * search matches a mail that merely quotes the token — so every hit is
+     * checked against the Message-ID afterwards.
      *
      * @return list<int|string>
      */
