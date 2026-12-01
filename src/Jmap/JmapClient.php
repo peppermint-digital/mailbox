@@ -475,6 +475,12 @@ class JmapClient implements Mailbox
     private const HANDLE_LIMIT = 10000;
 
     /**
+     * Wie viele Zeilen ueber `$limit` hinaus geholt werden, damit der
+     * Gleichstand-Ausschluss in {@see aroundHandle()} keine kurze Seite macht.
+     */
+    private const GLEICHSTAND_PUFFER = 25;
+
+    /**
      * Header rows of messages that arrived after this one.
      *
      * JMAP kennt keine uids und keine Reihenfolge ueber Kennungen — es kennt
@@ -523,20 +529,49 @@ class JmapClient implements Mailbox
             return [];
         }
 
-        $filter = ['inMailbox' => $ordner['id']] + ($neuer ? ['after' => $zeitpunkt] : ['before' => $zeitpunkt]);
+        /*
+         * GLEICHSTAND NACH KENNUNG (P3, gemeldet von aibrain-mail-verschieben,
+         * 01.12.2026).
+         *
+         * RFC 8621: `after` heisst „gleich oder spaeter", `before` STRENG
+         * frueher. Mit `before: zeitpunkt` fielen beim Rueckwaertsblaettern
+         * alle Mails heraus, die in derselben Sekunde ankamen wie die
+         * Bezugsnachricht. Deshalb wird in beide Richtungen EINSCHLIESSLICH
+         * dieser Sekunde gefragt (rueckwaerts: `before` eine Sekunde spaeter)
+         * und bei gleicher Ankunftszeit nach der Kennung entschieden:
+         * kleinere id = aelter, groessere id = neuer. So steht jede Mail in
+         * genau einer Richtung — keine doppelt, keine verloren.
+         *
+         * Weil dabei Zeilen wegfallen koennen, wird etwas mehr geholt und
+         * danach auf `$limit` gekuerzt; sonst kaeme bei vielen gleichzeitigen
+         * Mails eine kurze Seite zurueck, die wie das Ende aussieht.
+         */
+        $grenze = $neuer
+            ? ['after' => $zeitpunkt]
+            : ['before' => (new \DateTimeImmutable($zeitpunkt))->modify('+1 second')->setTimezone(new \DateTimeZone('UTC'))->format('Y-m-d\\TH:i:s\\Z')];
 
-        [$mails] = $this->find($filter, $limit);
+        [$mails] = $this->find(['inMailbox' => $ordner['id']] + $grenze, $limit + self::GLEICHSTAND_PUFFER);
 
         $zeilen = [];
 
         foreach ($mails as $mail) {
-            // `after`/`before` schliessen den Zeitpunkt selbst ein; die
-            // Bezugsnachricht gehoert nicht ins Ergebnis.
-            if (($mail['id'] ?? null) === $handle) {
+            $id = (string) ($mail['id'] ?? '');
+
+            // Die Bezugsnachricht gehoert nicht ins Ergebnis.
+            if ($id === $handle) {
+                continue;
+            }
+
+            if (($mail['receivedAt'] ?? null) === $zeitpunkt
+                && ($neuer ? strcmp($id, $handle) < 0 : strcmp($id, $handle) > 0)) {
                 continue;
             }
 
             $zeilen[] = $this->cheapRow($mail);
+
+            if (count($zeilen) >= $limit) {
+                break;
+            }
         }
 
         return $zeilen;

@@ -467,6 +467,59 @@ describe('was seit dem letzten Lauf dazukam', function () {
             ->and(array_column($zeilen, 'subject'))->toBe(['danach']);
     });
 
+    /*
+     * P3 (gemeldet von aibrain-mail-verschieben, 01.12.2026): JMAP `before` ist
+     * streng kleiner (RFC 8621), `after` schliesst ein. Mails mit DERSELBEN
+     * Ankunftszeit wie die Bezugsnachricht fielen beim Rueckwaertsblaettern
+     * heraus. Jetzt entscheidet bei Gleichstand die Kennung: kleinere id gilt
+     * als aelter, groessere als neuer — so taucht keine Mail in beiden
+     * Richtungen auf und keine in keiner.
+     */
+    it('verliert rueckwaerts keine Mail mit derselben Ankunftszeit', function () {
+        $klient = jmapKlient([
+            'Mailbox/get' => [jmapOrdner()],
+            'Email/get' => [['Email/get', ['list' => [['id' => 'm5', 'receivedAt' => '2026-09-05T10:00:00Z']]], 'e0']],
+            'Email/query' => [
+                ['Email/query', ['ids' => ['m6', 'm5', 'm4', 'm3'], 'total' => 4], 'q0'],
+                ['Email/get', ['list' => [
+                    ['id' => 'm6', 'subject' => 'gleiche Sekunde, groessere id', 'receivedAt' => '2026-09-05T10:00:00Z', 'attachments' => []],
+                    ['id' => 'm5', 'subject' => 'die Bezugsnachricht', 'receivedAt' => '2026-09-05T10:00:00Z', 'attachments' => []],
+                    ['id' => 'm4', 'subject' => 'gleiche Sekunde, kleinere id', 'receivedAt' => '2026-09-05T10:00:00Z', 'attachments' => []],
+                    ['id' => 'm3', 'subject' => 'davor', 'receivedAt' => '2026-09-05T09:00:00Z', 'attachments' => []],
+                ]], 'g0'],
+            ],
+        ], $protokoll);
+
+        $zeilen = $klient->batch(fn ($p) => $p->olderThan('Inbox', 'm5', 20));
+
+        $filter = collect($protokoll)->last()['payload']['methodCalls'][0][1]['filter'];
+
+        // Einschliesslich derselben Sekunde gefragt …
+        expect($filter['before'])->toBe('2026-09-05T10:00:01Z')
+            // … und bei Gleichstand nach Kennung entschieden.
+            ->and(array_column($zeilen, 'subject'))->toBe(['gleiche Sekunde, kleinere id', 'davor']);
+    });
+
+    it('nimmt vorwaerts bei gleicher Ankunftszeit nur die groessere Kennung', function () {
+        $klient = jmapKlient([
+            'Mailbox/get' => [jmapOrdner()],
+            'Email/get' => [['Email/get', ['list' => [['id' => 'm5', 'receivedAt' => '2026-09-05T10:00:00Z']]], 'e0']],
+            'Email/query' => [
+                ['Email/query', ['ids' => ['m7', 'm6', 'm5', 'm4'], 'total' => 4], 'q0'],
+                ['Email/get', ['list' => [
+                    ['id' => 'm7', 'subject' => 'spaeter', 'receivedAt' => '2026-09-05T11:00:00Z', 'attachments' => []],
+                    ['id' => 'm6', 'subject' => 'gleiche Sekunde, groessere id', 'receivedAt' => '2026-09-05T10:00:00Z', 'attachments' => []],
+                    ['id' => 'm5', 'subject' => 'die Bezugsnachricht', 'receivedAt' => '2026-09-05T10:00:00Z', 'attachments' => []],
+                    ['id' => 'm4', 'subject' => 'gleiche Sekunde, kleinere id', 'receivedAt' => '2026-09-05T10:00:00Z', 'attachments' => []],
+                ]], 'g0'],
+            ],
+        ], $protokoll);
+
+        $zeilen = $klient->batch(fn ($p) => $p->newerThan('Inbox', 'm5', 20));
+
+        expect(array_column($zeilen, 'subject'))->toBe(['spaeter', 'gleiche Sekunde, groessere id']);
+    });
+
     it('raet nicht, wenn es die Bezugsnachricht nicht mehr gibt', function () {
         // Ein Index, der raet, verdoppelt Zeilen. Geprueft wird deshalb nicht
         // nur das leere Ergebnis, sondern dass gar keine Abfrage rausging.
