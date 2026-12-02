@@ -9,6 +9,7 @@ use Illuminate\Support\ServiceProvider;
 use Peppermint\Mailbox\Accounts\OAuthErneuerung;
 use Peppermint\Mailbox\Accounts\SichtbareKonten;
 use Peppermint\Mailbox\Brain\MailboxChat;
+use Peppermint\Mailbox\Console\AnhaengeAufraeumenCommand;
 use Peppermint\Mailbox\Console\InstallCommand;
 use Peppermint\Mailbox\Console\ZustandUmziehenCommand;
 use Peppermint\Mailbox\Contracts\AccountStore;
@@ -112,7 +113,7 @@ class MailboxServiceProvider extends ServiceProvider
         ], 'mailbox-config');
 
         if ($this->app->runningInConsole()) {
-            $this->commands([InstallCommand::class, ZustandUmziehenCommand::class]);
+            $this->commands([InstallCommand::class, ZustandUmziehenCommand::class, AnhaengeAufraeumenCommand::class]);
         }
 
         if (config('mailbox.run_migrations', true)) {

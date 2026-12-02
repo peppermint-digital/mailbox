@@ -1268,7 +1268,7 @@ class JmapClient implements Mailbox
     /** What reading one message needs on top of that. */
     private const FULL_PROPERTIES = [
         'id', 'blobId', 'threadId', 'keywords', 'receivedAt', 'sentAt',
-        'messageId', 'inReplyTo', 'references', 'subject', 'from', 'to', 'cc',
+        'messageId', 'inReplyTo', 'references', 'subject', 'from', 'to', 'cc', 'bcc',
         'hasAttachment', 'attachments', 'textBody', 'htmlBody', 'bodyValues',
     ];
 

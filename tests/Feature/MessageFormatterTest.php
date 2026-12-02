@@ -36,6 +36,7 @@ function nachricht(array $werte = []): Message
         'attachments' => [],
         'to' => [],
         'cc' => [],
+        'bcc' => [],
     ];
 
     $werte = array_merge($standard, $werte);

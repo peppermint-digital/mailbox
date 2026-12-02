@@ -232,6 +232,42 @@ return [
 
     /*
     |--------------------------------------------------------------------------
+    | Anhaenge, die ein Agent hochlaedt (seit v0.226.0)
+    |--------------------------------------------------------------------------
+    |
+    | Siehe `Sending\Anhangsablage`. Die Datei liegt auf der Platte des
+    | Produkts, bis sie abgelaufen ist. 25 MB je Mail: Office 365 lehnt
+    | groessere ab, und nach Base64 sind 25 MB schon rund 34.
+    |
+    */
+    'anhaenge' => [
+        'disk' => env('MAILBOX_ANHAENGE_DISK', 'local'),
+        'verzeichnis' => env('MAILBOX_ANHAENGE_VERZEICHNIS', 'mailbox-anhaenge'),
+        'max_datei_kb' => (int) env('MAILBOX_ANHAENGE_MAX_DATEI_KB', 20480),
+        'max_gesamt_kb' => (int) env('MAILBOX_ANHAENGE_MAX_GESAMT_KB', 25600),
+        'aufbewahrung_stunden' => (int) env('MAILBOX_ANHAENGE_STUNDEN', 24),
+        'link_minuten' => (int) env('MAILBOX_ANHAENGE_LINK_MINUTEN', 15),
+    ],
+
+    /*
+    |--------------------------------------------------------------------------
+    | Wohin ein Agent ohne Rueckfrage senden darf (seit v0.226.0)
+    |--------------------------------------------------------------------------
+    |
+    | Siehe `Sending\Versandschutz`. Nur genaue Domains, keine Endungen. Leer
+    | heisst: Ein Agent sendet nirgendwohin selbst, er legt nur Entwuerfe an.
+    | Fuer den Menschen im Mail-Browser gilt diese Liste nicht.
+    |
+    */
+    'versand' => [
+        'eigene_domains' => array_values(array_filter(array_map(
+            'trim',
+            explode(',', (string) env('MAILBOX_EIGENE_DOMAINS', '')),
+        ))),
+    ],
+
+    /*
+    |--------------------------------------------------------------------------
     | OAuth — die App-Registrierung der Anwendung
     |--------------------------------------------------------------------------
     |

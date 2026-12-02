@@ -5,10 +5,11 @@ namespace Peppermint\Mailbox\Http;
 use Illuminate\Http\JsonResponse;
 use Illuminate\Http\Request;
 use Peppermint\Mailbox\Exceptions\EntwurfsAnhaengeNichtLesbar;
+use Peppermint\Mailbox\Exceptions\VersandGescheitert;
 use Peppermint\Mailbox\Mailboxes;
 use Peppermint\Mailbox\Models\MailAccount;
-use Peppermint\Mailbox\Sending\Mailer;
 use Peppermint\Mailbox\Sending\Outgoing;
+use Peppermint\Mailbox\Sending\Versand;
 
 /**
  * Der Endpunkt zum Senden.
@@ -331,25 +332,27 @@ trait HandlesSending
      */
     protected function versenden(MailAccount $konto, Outgoing $nachricht, array $daten): JsonResponse
     {
-        $mailer = new Mailer;
-        $mime = $mailer->build($konto, $nachricht);
-
+        /*
+         * Der Versand selbst liegt seit v0.226.0 in {@see Versand} — damit ein
+         * MCP-Werkzeug denselben Weg nimmt und keine Abschrift davon fuehrt.
+         * Hier bleibt nur, was HTTP ist: die Antwort und die Buchfuehrung des
+         * Produkts.
+         */
         try {
-            (new \Symfony\Component\Mailer\Mailer($mailer->transportFor($konto)))->send($mime);
-        } catch (\Throwable $e) {
-            report($e);
+            $gesendet = (new Versand)->senden($konto, $nachricht, $this->speichertGesendetSelbst($konto));
+        } catch (VersandGescheitert $e) {
+            report($e->getPrevious() ?? $e);
 
             return response()->json([
                 'success' => false,
-                'message' => 'Die Nachricht konnte nicht versendet werden: '.$e->getMessage(),
+                'message' => $e->getMessage(),
             ], 502);
         }
 
-        $messageId = (string) $mime->getHeaders()->get('Message-ID')?->getBodyAsString();
-
         // Ab hier ist die Nachricht draussen. Nichts, was jetzt noch
         // schiefgeht, darf als Fehlschlag beim Absender ankommen.
-        $kopie = $this->speichertGesendetSelbst($konto) ? null : $mailer->copyToSent($konto, $mime);
+        $messageId = $gesendet->messageId;
+        $kopie = $gesendet->kopieInGesendet;
 
         try {
             $this->afterSending($konto, $messageId, $daten);

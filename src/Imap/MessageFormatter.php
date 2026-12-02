@@ -219,6 +219,9 @@ class MessageFormatter
             'from_name' => $from?->name() ?? '',
             'to' => $this->addresses($message->to()),
             'cc' => $this->addresses($message->cc()),
+            // Steht nur in abgelegten Entwuerfen und eigenen Kopien — beim Versenden
+            // eines Entwurfs ginge sie sonst still verloren (02.12.2026).
+            'bcc' => $this->addresses($message->bcc()),
             'date' => $message->date()?->toIso8601String(),
             'body_html' => $html,
             'body_text' => $message->text(),

@@ -158,6 +158,7 @@ class JmapMessageFormatter
             'from_name' => $from['name'] ?? '',
             'to' => $this->addresses($email['to'] ?? []),
             'cc' => $this->addresses($email['cc'] ?? []),
+            'bcc' => $this->addresses($email['bcc'] ?? []),
             'date' => $this->date($email),
             'body_html' => $html,
             'body_text' => $this->body($email, 'textBody'),

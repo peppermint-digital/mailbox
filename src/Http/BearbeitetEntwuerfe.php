@@ -114,9 +114,14 @@ trait BearbeitetEntwuerfe
             'uid' => is_numeric($uid) ? (int) $uid : (string) $uid,
             'to' => $nachricht['to'] ?? [],
             'cc' => $nachricht['cc'] ?? [],
-            // BCC steht in keinem abgelegten Entwurf: Es reist nie mit der
-            // Nachricht mit, auch nicht in den eigenen Ordner.
-            'bcc' => [],
+            /*
+             * Die Blindkopie steht im Entwurf, wenn der Ablegende sie selbst
+             * geschrieben hat (Symfony laesst sie beim Bauen weg, siehe
+             * Bug #1202; `mail-draft-update-tool` und Outlook schreiben sie).
+             * Seit v0.226.0 liest der Formatierer sie mit — vorher stand hier
+             * `[]`, und ein wiederaufgenommener Entwurf verlor sie still.
+             */
+            'bcc' => $nachricht['bcc'] ?? [],
             'subject' => (string) ($nachricht['subject'] ?? ''),
             'body_html' => $this->entwurfsRumpf($nachricht),
             /*
