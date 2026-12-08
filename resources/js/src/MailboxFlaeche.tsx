@@ -994,14 +994,15 @@ export function MailboxFlaeche({
                                     }}
                                 >
                                     {weiterleitenOffen && konto && nachricht && WeiterleitenFeld ? (
-                                        /*
+                                        <VerfassenBildlauf>
+                                        {/*
                                          * Die Eigenschaften baut die Flaeche, nicht das Produkt
                                          * — sie liegen alle im Haken. Weiterleiten holt die
                                          * Anhaenge der Ursprungsnachricht serverseitig; es
                                          * reicht der Zeiger darauf (Ordner und Kennung), keine
                                          * Nutzlast. Eine Weiterleitung mit 20 MB Anhang reist
                                          * damit nicht zweimal durch die Leitung.
-                                         */
+                                         */}
                                         <WeiterleitenFeld
                                             account={{ id: konto.id, name: konto.name, email: konto.email }}
                                             source={{ type: 'imap', folder: ordnerPfad, uid: offeneKennung() }}
@@ -1019,7 +1020,9 @@ export function MailboxFlaeche({
                                             onSent={() => setWeiterleitenOffen(false)}
                                             onCancel={() => setWeiterleitenOffen(false)}
                                         />
+                                        </VerfassenBildlauf>
                                     ) : antwortOffen && konto && nachricht && AntwortFeld ? (
+                                        <VerfassenBildlauf>
                                         <AntwortFeld
                                             account={{ id: konto.id, name: konto.name, email: konto.email }}
                                             message={offene.message as never}
@@ -1031,6 +1034,7 @@ export function MailboxFlaeche({
                                             }
                                             onCancel={() => setAntwortOffen(false)}
                                         />
+                                        </VerfassenBildlauf>
                                     ) : (
                                         <MailMessageView
                                             message={offene.message as never}
@@ -1275,5 +1279,23 @@ export function MailboxFlaeche({
 
             {nachDerSeite}
         </>
+    );
+}
+
+/**
+ * Ein eigener Bildlauf fuer Weiterleiten und Antworten (Bug #1403, 08.12.2026).
+ *
+ * Die Leseansicht steht in einem Rahmen, der Ueberstehendes abschneidet
+ * (`overflow-hidden`) — die Mail selbst und der Gespraechsverlauf bringen
+ * deshalb ihren eigenen Bildlauf mit. Die beiden Verfassen-Felder hatten
+ * keinen: Bei einer langen Mail lag der Senden-Knopf unterhalb des Fensters
+ * und war nicht zu erreichen (gemessen bei 1366x768: Weiterleiten-Knopf bei
+ * y=1074, Antworten bei y=1113, Inhalt 4683 px in 611 px Rahmen).
+ */
+function VerfassenBildlauf({ children }: { children: ReactNode }) {
+    return (
+        <div className="min-h-0 flex-1 overflow-y-auto overscroll-y-contain" data-slot="mail-verfassen-bildlauf">
+            {children}
+        </div>
     );
 }

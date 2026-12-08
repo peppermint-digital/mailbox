@@ -279,6 +279,40 @@ describe('die vier Einschnitte', () => {
 });
 
 describe('Antworten und Weiterleiten', () => {
+    /*
+     * Bug #1403: Bei einer langen Mail war „Senden" nicht erreichbar. Die
+     * Leseansicht schneidet Ueberstehendes ab; ein Feld ohne eigenen Bildlauf
+     * ragt also unten aus dem Fenster und laesst sich nicht dorthin scrollen.
+     */
+    function bildlaufUm(feld: Element | null): Element | null {
+        return feld?.closest('[data-slot="mail-verfassen-bildlauf"]') ?? null;
+    }
+
+    it('gibt dem Weiterleiten-Feld einen eigenen Bildlauf (#1403)', () => {
+        const { container, unmount } = flaeche({
+            seite: seite({ weiterleitenOffen: true, offene: { message: nachricht(), loading: false, open: vi.fn(), close: vi.fn() } as never }),
+            weiterleitenFeld: () => <p data-testid="feld">Weiterleitenfeld</p>,
+        });
+
+        const huelle = bildlaufUm(container.querySelector('[data-testid="feld"]'));
+        expect(huelle).not.toBeNull();
+        expect(huelle!.className).toContain('overflow-y-auto');
+        expect(huelle!.className).toContain('min-h-0');
+        unmount();
+    });
+
+    it('gibt dem Antwortfeld einen eigenen Bildlauf (#1403)', () => {
+        const { container, unmount } = flaeche({
+            seite: seite({ antwortOffen: true, offene: { message: nachricht(), loading: false, open: vi.fn(), close: vi.fn() } as never }),
+            antwortFeld: () => <p data-testid="feld">Antwortfeld</p>,
+        });
+
+        const huelle = bildlaufUm(container.querySelector('[data-testid="feld"]'));
+        expect(huelle).not.toBeNull();
+        expect(huelle!.className).toContain('overflow-y-auto');
+        unmount();
+    });
+
     it('zeigt das Antwortfeld des Produkts, wenn geantwortet wird', () => {
         const { container, unmount } = flaeche({
             seite: seite({ antwortOffen: true, offene: { message: nachricht(), loading: false, open: vi.fn(), close: vi.fn() } as never }),
