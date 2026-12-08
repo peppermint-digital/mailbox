@@ -995,7 +995,13 @@ export function EmailComposerForm({
                 <div className="rounded-md border border-destructive/30 bg-destructive/10 p-3 text-sm text-destructive">{errorMessage}</div>
             )}
 
-            <div className="flex justify-end gap-2">
+            {/*
+                Umbrechen statt hinauslaufen (pm #1403, 08.12.2026). In einer
+                schmalen Spalte — neben dem Assistenten, am Telefon — war die
+                Zeile breiter als der Platz; mit `justify-end` lief „Abbrechen"
+                links aus dem Bild (gemessen bei 390 px: 53 px abgeschnitten).
+            */}
+            <div className="flex flex-wrap justify-end gap-2" data-slot="verfassen-knoepfe">
                 <Button type="button" variant="outline" disabled={sending} onClick={onCancel}>
                     Abbrechen
                 </Button>
