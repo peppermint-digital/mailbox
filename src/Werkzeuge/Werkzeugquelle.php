@@ -7,8 +7,8 @@ namespace Peppermint\Mailbox\Werkzeuge;
  *
  * Es gibt zwei Wege, und beide sind richtig — je nachdem, wo man steht:
  *
- * - Ein **Produkt** fragt ueber die Bruecke beim AI Brain an, und das Brain
- *   reicht an das Zielsystem weiter ({@see BridgeWerkzeugquelle}).
+ * - Ein **Produkt** fragt ueber die Bruecke die Nabe selbst
+ *   ({@see BridgeWerkzeugquelle}); andere Produkte fragt es hier nicht.
  * - Das **Brain** fragt selbst, ueber seinen eigenen Gateway. Es hat keine
  *   Bruecke, es IST die Gegenstelle.
  *

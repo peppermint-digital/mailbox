@@ -317,13 +317,10 @@ class MailboxServiceProvider extends ServiceProvider
     /**
      * Wie der Zustand in der Mitte angesprochen wird.
      *
-     * ## `call()` und ausdruecklich NICHT der Gateway
+     * ## `call()` — der Weg zur Nabe
      *
-     * Der Gateway leitet an ein angebundenes PRODUKT weiter. AI Brain ist
-     * keines — es ist die Nabe und steht in keinem Faehigkeits-Register.
-     * `gateway(..., 'ai-brain')` haette also nie ein Ziel gefunden, und der
-     * Ausfall waere als „Mitte nicht erreichbar" durchgegangen: Jede
-     * Zustaendigkeit haette gefehlt, ohne dass etwas bricht.
+     * AI Brain ist kein angebundenes Produkt, sondern die Nabe, und steht in
+     * keinem Faehigkeits-Register. `call()` spricht sie direkt an.
      *
      * Dieselbe Entscheidung wie beim Kontenspeicher, aus demselben Grund —
      * dort steht sie ausfuehrlich begruendet.

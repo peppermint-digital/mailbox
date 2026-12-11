@@ -63,17 +63,16 @@ use RuntimeException;
  *
  * | Other end | Route |
  * |---|---|
- * | another Peppermint PRODUCT | `AiBrain::gateway('<operation>', …, $slug)` |
+ * | another Peppermint PRODUCT | direct, without the hub |
  * | the HUB itself (AI Brain) | `AiBrain::call('<tool>')` — the hub branch, see {@see BridgeWerkzeugquelle} |
  * | **the outside world** (here) | **direct, as here** |
  *
  * This class talks to a MAIL SERVER — our own Stalwart, or Office 365, or
  * Google. The comm layer is the route between OUR systems (product contract,
- * rule 2). A mail server is in no capability register, answers to no operation
- * name and holds no grant in `comm_layer.gateway_grants`. A rewrite would have
- * no target at all: the gateway resolves every target through a
- * `ConnectedProduct` with an `mcp_url`, and a mail server is none. The call
- * would fail as `not_offered` — and a folder listing that comes back empty for
+ * rule 2). A mail server is in no capability register and answers to no
+ * operation name. A rewrite would have no target at all: the hub resolves
+ * every target through a `ConnectedProduct` with an `mcp_url`, and a mail
+ * server is none. The call would fail as `not_offered` — and a folder listing that comes back empty for
  * that reason looks exactly like „this folder has no mail".
  *
  * **The test question for whoever stands here next:** is the other end listed

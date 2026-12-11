@@ -39,7 +39,7 @@ use RuntimeException;
  *
  * | Gegenstelle | Weg |
  * |---|---|
- * | ein anderes PRODUKT | `AiBrain::gateway('<vorgang>', …, $slug)` |
+ * | ein anderes PRODUKT | direkt, ohne die Nabe |
  * | die NABE | `AiBrain::call('<werkzeug>')` — der Nabe-Zweig, siehe {@see \Peppermint\Mailbox\Werkzeuge\BridgeWerkzeugquelle} |
  * | die AUSSENWELT | direkt |
  *
@@ -52,10 +52,6 @@ use RuntimeException;
  * Drittel groesser und vollstaendig im Arbeitsspeicher beider Seiten. Fuer
  * einen Datenstrom, der nur durchlaeuft und nichts hinterlaesst, ist das der
  * falsche Weg.
- *
- * `gateway()` waere ausserdem gar kein Weg: Es leitet an ein angebundenes
- * PRODUKT weiter, und die Nabe ist keines — dieselbe Messung, die in
- * `MailboxServiceProvider::mitteRufen()` ausgeschrieben steht.
  *
  * Die handelnde Person reist trotzdem mit, und das ist der Teil, der nicht
  * fehlen darf: `AiBrain::actingUserHeaders()` setzt sie, also wird hier kein

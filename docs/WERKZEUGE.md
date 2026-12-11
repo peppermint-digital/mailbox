@@ -271,7 +271,7 @@ Two details that are not decoration:
   `data-highlighted`. A screen reader needs the first; a measurement needs
   something it can see without comparing colours.
 
-Across a system border the search goes through the same gateway as the list
+Across a system border (hub only since 11.12.2026, pm #11321) the search uses the same tool as the list
 (`list-mailbox-actions-tool`, told apart by the `field` it carries — searching
 reads, so a third capability would only be a third place to forget). A
 deployment that does not know the field search yet answers with its **verb

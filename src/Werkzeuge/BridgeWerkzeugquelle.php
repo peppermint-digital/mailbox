@@ -4,21 +4,21 @@ namespace Peppermint\Mailbox\Werkzeuge;
 
 use Peppermint\AiBrainBridge\Facades\AiBrain;
 use Peppermint\AiBrainBridge\Verbund\Bruecke;
+use RuntimeException;
 
 /**
- * Die Produkt-Seite: ueber die Bruecke beim AI Brain fragen.
+ * Die Produkt-Seite: ueber die Bruecke beim AI Brain fragen — und nur dort.
  *
- * Das Brain steht BEWUSST in der Liste, obwohl es kein ConnectedProduct ist
- * und in keinem Verzeichnis der Faehigkeit auftaucht. Es ist die Nabe, und es
- * hat selbst einen Mailbrowser mit eigenen Verben — ohne diesen Eintrag saehe
- * ein Produkt die Werkzeuge aller anderen, nur nicht die der Mitte.
+ * Das Brain ist die Nabe und hat selbst einen Mailbrowser mit eigenen Verben;
+ * die gehoeren in die Leiste. Andere PRODUKTE werden seit dem 11.12.2026
+ * nicht mehr ueber das Brain abgefragt (pm #11321): Produkte reden direkt
+ * miteinander.
  *
  * ## Die Rechte entscheidet immer die Gegenstelle
  *
- * Hier wird nichts geprueft ausser der Frage, welche Systeme ueberhaupt
- * antworten duerfen — das sagt `providers()`, also das Faehigkeits-Register
- * in Brain. Ob DIESE Person DIESES Verb ausloesen darf, entscheidet das
- * Zielsystem, mit seinen eigenen Rollen und seiner eigenen Postfach-Freigabe.
+ * Hier wird nichts geprueft. Ob DIESE Person DIESES Verb ausloesen darf,
+ * entscheidet die Nabe, mit ihren eigenen Rollen und ihrer eigenen
+ * Postfach-Freigabe.
  *
  * Das ist keine Bequemlichkeit, sondern die Lehre aus zwei Vorfaellen
  * (Memories #4003, #4009): Eine Sichtbarkeitsregel, die anderswo
@@ -44,25 +44,14 @@ class BridgeWerkzeugquelle implements SuchendeWerkzeugquelle
             return [];
         }
 
-        return array_merge([self::HUB], AiBrain::providers(FremdeWerkzeuge::CAPABILITY));
+        return [self::HUB];
     }
 
     public function holen(string $slug, Vorgang $vorgang, string $adresse): array
     {
-        if ($slug === self::HUB_SLUG) {
-            // Die Nabe wird direkt gefragt, nicht ueber den Gateway: Sie
-            // wuerde sich sonst selbst weiterreichen.
-            return Auspacken::liste((array) AiBrain::call(self::WERKZEUG_LISTE, $vorgang->toArray()));
-        }
+        $this->nurDieNabe($slug);
 
-        $antwort = AiBrain::gateway(
-            FremdeWerkzeuge::CAPABILITY,
-            $vorgang->toArray(),
-            $slug,
-            $adresse,
-        );
-
-        return Auspacken::liste(is_array($antwort) ? $antwort : []);
+        return Auspacken::liste((array) AiBrain::call(self::WERKZEUG_LISTE, $vorgang->toArray()));
     }
 
     public function ausloesen(string $slug, string $schluessel, Vorgang $vorgang, array $daten, string $adresse): array
@@ -73,18 +62,9 @@ class BridgeWerkzeugquelle implements SuchendeWerkzeugquelle
         // heisst.
         $nutzlast = $vorgang->toArray() + ['action' => $schluessel, 'input' => $daten];
 
-        if ($slug === self::HUB_SLUG) {
-            return Auspacken::ergebnis((array) AiBrain::call(self::WERKZEUG_AUSLOESEN, $nutzlast));
-        }
+        $this->nurDieNabe($slug);
 
-        $antwort = AiBrain::gateway(
-            FremdeWerkzeuge::CAPABILITY_RUN,
-            $nutzlast,
-            $slug,
-            $adresse,
-        );
-
-        return Auspacken::ergebnis(is_array($antwort) ? $antwort : []);
+        return Auspacken::ergebnis((array) AiBrain::call(self::WERKZEUG_AUSLOESEN, $nutzlast));
     }
 
     public function auswaehlen(string $slug, string $schluessel, string $feld, string $suche, Vorgang $vorgang, string $adresse): array
@@ -99,17 +79,19 @@ class BridgeWerkzeugquelle implements SuchendeWerkzeugquelle
          */
         $nutzlast = $vorgang->toArray() + ['action' => $schluessel, 'field' => $feld, 'query' => $suche];
 
-        if ($slug === self::HUB_SLUG) {
-            return Auspacken::auswahl((array) AiBrain::call(self::WERKZEUG_LISTE, $nutzlast));
+        $this->nurDieNabe($slug);
+
+        return Auspacken::auswahl((array) AiBrain::call(self::WERKZEUG_LISTE, $nutzlast));
+    }
+
+    /**
+     * Ein anderes System als die Nabe ist hier nicht erreichbar — laut, denn
+     * eine leere Antwort laese sich als „dort gibt es nichts zu tun".
+     */
+    private function nurDieNabe(string $slug): void
+    {
+        if ($slug !== self::HUB_SLUG) {
+            throw new RuntimeException("„{$slug}\" wird nicht ueber AI Brain abgefragt — hier antwortet nur die Nabe selbst.");
         }
-
-        $antwort = AiBrain::gateway(
-            FremdeWerkzeuge::CAPABILITY,
-            $nutzlast,
-            $slug,
-            $adresse,
-        );
-
-        return Auspacken::auswahl(is_array($antwort) ? $antwort : []);
     }
 }
