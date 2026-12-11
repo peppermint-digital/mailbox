@@ -2,6 +2,8 @@
 
 namespace Peppermint\Mailbox\Imap;
 
+use Peppermint\Mailbox\Exceptions\FristAbgelaufen;
+use Peppermint\Mailbox\Support\Frist;
 use Throwable;
 
 /**
@@ -62,6 +64,11 @@ class RetryPolicy
      */
     public function isRetryable(Throwable $error): bool
     {
+        // Der Aufrufer wartet nicht mehr: Noch ein Versuch hilft niemandem.
+        if ($error instanceof FristAbgelaufen) {
+            return false;
+        }
+
         $message = mb_strtolower($error->getMessage());
 
         foreach (self::TRANSIENT as $needle) {
@@ -93,11 +100,12 @@ class RetryPolicy
      *
      * @param  callable(): T  $call
      * @param  null|callable(Throwable, int, int): void  $onRetry  told about each retry, for logging
+     * @param  Frist|null  $frist  no retry that would wait past this deadline
      * @return T
      *
      * @throws Throwable the last failure, once giving up
      */
-    public function run(callable $call, ?callable $onRetry = null): mixed
+    public function run(callable $call, ?callable $onRetry = null, ?Frist $frist = null): mixed
     {
         $attempt = 0;
 
@@ -112,12 +120,19 @@ class RetryPolicy
                 }
 
                 $attempt++;
+                $delay = $this->delayFor($attempt);
+
+                // Waiting past the deadline would cost the caller the time
+                // and still not give them an answer.
+                if ($frist !== null && $delay >= $frist->rest()) {
+                    throw $error;
+                }
 
                 if ($onRetry) {
                     $onRetry($error, $attempt, $this->maxRetries);
                 }
 
-                $this->sleep($this->delayFor($attempt));
+                $this->sleep($delay);
             }
         }
     }

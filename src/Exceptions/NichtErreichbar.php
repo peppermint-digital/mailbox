@@ -61,6 +61,7 @@ final class NichtErreichbar
      */
     private const TYPEN = [
         MissingAccessToken::class,
+        FristAbgelaufen::class,
         'DirectoryTree\\ImapEngine\\Exceptions\\ImapConnectionFailedException',
         'DirectoryTree\\ImapEngine\\Exceptions\\ConnectionFailedException',
         'DirectoryTree\\ImapEngine\\Exceptions\\ConnectionClosedException',

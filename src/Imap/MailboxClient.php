@@ -2,6 +2,7 @@
 
 namespace Peppermint\Mailbox\Imap;
 
+use DirectoryTree\ImapEngine\Connection\ImapConnection;
 use DirectoryTree\ImapEngine\Mailbox as ImapEngineMailbox;
 use DirectoryTree\ImapEngine\MailboxInterface;
 use Illuminate\Support\Facades\Log;
@@ -17,6 +18,7 @@ use Peppermint\Mailbox\Index\Kopfzeilenverzeichnis;
 use Peppermint\Mailbox\Models\MailAccount;
 use Peppermint\Mailbox\Search\Criteria;
 use Peppermint\Mailbox\Support\Betreff;
+use Peppermint\Mailbox\Support\Frist;
 use Peppermint\Mailbox\Threading\ThreadPage;
 use RuntimeException;
 
@@ -97,6 +99,12 @@ class MailboxClient implements Mailbox
          * einmal verworfen und neu gelesen.
          */
         private readonly ?AccountStore $ablage = null,
+        /**
+         * Bis wann jeder Aufruf fertig sein muss — oder null für keine Grenze.
+         * Ein eigener `$connector` baut seine Verbindung selbst; dort wirkt
+         * die Frist nur zwischen den Schritten, nicht beim Lesen.
+         */
+        private readonly ?Frist $frist = null,
     ) {
         if (! $connector && ! class_exists(ImapEngineMailbox::class)) {
             throw new RuntimeException(
@@ -202,7 +210,7 @@ class MailboxClient implements Mailbox
                 $this->open = null;
                 $mailbox->disconnect();
             }
-        }, $this->onRetry);
+        }, $this->onRetry, $this->frist);
     }
 
     /**
@@ -1068,7 +1076,11 @@ class MailboxClient implements Mailbox
      * skipped and counted out, not raised: someone looking for an invoice
      * would rather see nine folders' worth than an error.
      *
-     * @return array{0: list<array<string, mixed>>, 1: int, 2: int}
+     * Läuft eine {@see Frist}, beginnt kein weiterer Ordner, sobald nur noch
+     * ihre Reserve übrig ist: Was bis dahin gefunden ist, kommt zurück, und
+     * der vierte Wert nennt die Ordner, die fehlen.
+     *
+     * @return array{0: list<array<string, mixed>>, 1: int, 2: int, 3: list<string>}
      */
     public function searchAll(Criteria $criteria, int $limit = 50, int $perFolder = 10): array
     {
@@ -1077,9 +1089,16 @@ class MailboxClient implements Mailbox
         return $this->session(function ($mailbox) use ($criteria, $limit, $perFolder): array {
             $treffer = [];
             $durchsucht = 0;
+            $ausgelassen = [];
 
             foreach ($mailbox->folders()->get() as $ordner) {
                 if ($this->excludedFromSearch($ordner)) {
+                    continue;
+                }
+
+                if ($this->frist?->nurNochReserve()) {
+                    $ausgelassen[] = (string) $ordner->path();
+
                     continue;
                 }
 
@@ -1094,6 +1113,8 @@ class MailboxClient implements Mailbox
                     // A folder that locks itself must not end the search — but
                     // it must not vanish either: it is missing from the count,
                     // and the count is on screen.
+                    $ausgelassen[] = (string) $ordner->path();
+
                     Log::warning('Folder skipped during search', [
                         'folder' => $ordner->path(),
                         'error' => $e->getMessage(),
@@ -1103,7 +1124,7 @@ class MailboxClient implements Mailbox
 
             $treffer = MessagePage::sortByDateDesc($treffer);
 
-            return [array_slice($treffer, 0, $limit), count($treffer), $durchsucht];
+            return [array_slice($treffer, 0, $limit), count($treffer), $durchsucht, $ausgelassen];
         });
     }
 
@@ -1681,6 +1702,7 @@ class MailboxClient implements Mailbox
     {
         // Before connecting, not after failing: an expired token looks exactly
         // like a wrong password from the outside.
+        $this->frist?->pruefen();
         $konto = $this->konto();
 
         if ($this->refresher && $konto->brauchtFrischesToken()) {
@@ -1689,7 +1711,17 @@ class MailboxClient implements Mailbox
 
         $settings = ConnectionSettings::for($konto, $this->timeout)->values;
 
-        return $this->connector ? ($this->connector)($settings) : ImapEngineMailbox::make($settings);
+        if ($this->connector) {
+            return ($this->connector)($settings);
+        }
+
+        $postfach = ImapEngineMailbox::make($settings);
+
+        if ($this->frist !== null) {
+            $postfach->connect(new ImapConnection(new FristStream($this->frist)));
+        }
+
+        return $postfach;
     }
 
     private function folderAt($mailbox, string $path): mixed

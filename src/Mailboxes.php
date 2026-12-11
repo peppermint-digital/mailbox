@@ -5,9 +5,11 @@ namespace Peppermint\Mailbox;
 use Peppermint\Mailbox\Contracts\AccountStore;
 use Peppermint\Mailbox\Contracts\Mailbox;
 use Peppermint\Mailbox\Contracts\TokenRefresher;
+use Peppermint\Mailbox\Exceptions\FristAbgelaufen;
 use Peppermint\Mailbox\Imap\MailboxClient;
 use Peppermint\Mailbox\Jmap\JmapClient;
 use Peppermint\Mailbox\Models\MailAccount;
+use Peppermint\Mailbox\Support\Frist;
 
 /**
  * Hands out the right transport for a mailbox.
@@ -32,7 +34,7 @@ use Peppermint\Mailbox\Models\MailAccount;
  */
 final class Mailboxes
 {
-    /** @var (\Closure(MailAccount): Mailbox)|null */
+    /** @var (\Closure(MailAccount, ?Frist): Mailbox)|null */
     private static ?\Closure $fake = null;
 
     /**
@@ -54,7 +56,7 @@ final class Mailboxes
      * Pass null to clear. A test that forgets leaves the next one testing a
      * ghost, so clear it in `afterEach`.
      *
-     * @param  (\Closure(MailAccount): Mailbox)|null  $factory
+     * @param  (\Closure(MailAccount, ?Frist): Mailbox)|null  $factory
      */
     public static function fake(?\Closure $factory): void
     {
@@ -67,21 +69,26 @@ final class Mailboxes
      * Products that need to reach further — their own retry policy, their own
      * connector, a formatter of their own — build the client directly. This is
      * the ordinary way, not the only one.
+     *
+     * Mit `$frist` endet jeder Aufruf spätestens zu ihrem Ende, mit
+     * {@see FristAbgelaufen} — für Webaufrufe, die sonst der Server abbricht
+     * (#1732). Ohne sie bleibt alles wie bisher. Eine Attrappe aus
+     * {@see fake()} bekommt sie als zweite Angabe.
      */
-    public static function for(MailAccount $account, ?TokenRefresher $refresher = null): Mailbox
+    public static function for(MailAccount $account, ?TokenRefresher $refresher = null, ?Frist $frist = null): Mailbox
     {
         if (self::$fake !== null) {
-            return (self::$fake)($account);
+            return (self::$fake)($account, $frist);
         }
 
         $ablage = self::ablage();
         $refresher ??= self::erneuerer();
 
         if ($account->usesJmap()) {
-            return new JmapClient(account: $account, refresher: $refresher, ablage: $ablage);
+            return new JmapClient(account: $account, refresher: $refresher, ablage: $ablage, frist: $frist);
         }
 
-        return new MailboxClient(account: $account, refresher: $refresher, ablage: $ablage);
+        return new MailboxClient(account: $account, refresher: $refresher, ablage: $ablage, frist: $frist);
     }
 
     /**

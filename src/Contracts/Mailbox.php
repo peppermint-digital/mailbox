@@ -233,7 +233,11 @@ interface Mailbox
      * decoration: the mail browser shows it, and without it a search that
      * silently skipped half the mailbox looks like a complete one.
      *
-     * @return array{0: list<array<string, mixed>>, 1: int, 2: int}
+     * The fourth value names the folders that were NOT searched — because they
+     * refused, or because the caller's deadline ran out. Empty means the
+     * search was complete.
+     *
+     * @return array{0: list<array<string, mixed>>, 1: int, 2: int, 3?: list<string>}
      *
      * @throws \InvalidArgumentException when the criteria are empty
      */

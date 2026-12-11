@@ -19,6 +19,7 @@ use Peppermint\Mailbox\Imap\MessagePage;
 use Peppermint\Mailbox\Imap\SystemFolders;
 use Peppermint\Mailbox\Models\MailAccount;
 use Peppermint\Mailbox\Search\Criteria;
+use Peppermint\Mailbox\Support\Frist;
 use Peppermint\Mailbox\Threading\ThreadPage;
 use Peppermint\Mailbox\Werkzeuge\BridgeWerkzeugquelle;
 use RuntimeException;
@@ -126,6 +127,8 @@ class JmapClient implements Mailbox
          * Stand nach einer abgelehnten Anmeldung einmal verworfen.
          */
         private readonly ?AccountStore $ablage = null,
+        /** Bis wann jeder Aufruf fertig sein muss — oder null für keine Grenze. */
+        private readonly ?Frist $frist = null,
     ) {
         if (! $sender && ! class_exists(Http::class)) {
             throw new RuntimeException('JMAP needs an HTTP client; none is available.');
@@ -720,7 +723,10 @@ class JmapClient implements Mailbox
      * mailbox. Same shape, better answer — and the parameter stays in the
      * signature so a product does not have to ask which transport it is on.
      *
-     * @return array{0: list<array<string, mixed>>, 1: int, 2: int}
+     * Aus demselben Grund ist der vierte Wert hier immer leer: Eine einzige
+     * Abfrage gelingt ganz oder gar nicht.
+     *
+     * @return array{0: list<array<string, mixed>>, 1: int, 2: int, 3: list<string>}
      */
     public function searchAll(Criteria $criteria, int $limit = 50, int $perFolder = 10): array
     {
@@ -759,7 +765,7 @@ class JmapClient implements Mailbox
             $zeilen[] = $zeile;
         }
 
-        return [$zeilen, $gesamt, count($ordner) - count($raus)];
+        return [$zeilen, $gesamt, count($ordner) - count($raus), []];
     }
 
     /**
@@ -1515,10 +1521,17 @@ class JmapClient implements Mailbox
     private function senden(string $method, string $url, array $payload, array $headers): array
     {
         $sender = $this->sender ?? $this->defaultSender();
+        $this->frist?->pruefen();
 
         try {
             return $sender($method, $url, $payload, $headers);
         } catch (\Throwable $fehler) {
+            // Der Abbruch kommt hier als Verbindungsfehler an; dass UNSERE
+            // Frist ihn ausgelöst hat, weiß nur diese Stelle.
+            if ($this->frist?->abgelaufen()) {
+                throw $this->frist->ueberschritten();
+            }
+
             if ($this->aufgefrischt !== null) {
                 // Schon einmal aufgefrischt. Die Mitte praegt bei JEDEM Lesen
                 // ein neues Token, ein zweiter Durchgang saehe deshalb wieder
@@ -1613,8 +1626,12 @@ class JmapClient implements Mailbox
     private function defaultSender(): Closure
     {
         return function (string $method, string $url, array $payload, array $headers): array {
+            $grenze = $this->frist === null
+                ? $this->timeout
+                : max(1, min($this->timeout, (int) ceil($this->frist->rest())));
+
             $antwort = Http::withHeaders($headers)
-                ->timeout($this->timeout)
+                ->timeout($grenze)
                 ->when($method === 'POST', fn ($http) => $http->asJson());
 
             $ergebnis = match ($method) {
@@ -1622,7 +1639,7 @@ class JmapClient implements Mailbox
                 // Eine Rohnachricht ist kein JSON: Sie geht als Rumpf mit
                 // ihrem eigenen Inhaltstyp hinaus.
                 'POST_RAW' => Http::withHeaders($headers + ['Content-Type' => $payload['__type'] ?? 'application/octet-stream'])
-                    ->timeout($this->timeout)
+                    ->timeout($grenze)
                     ->withBody($payload['__raw'] ?? '', $payload['__type'] ?? 'application/octet-stream')
                     ->post($url),
                 default => $antwort->get($url),

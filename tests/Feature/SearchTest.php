@@ -5,6 +5,7 @@ use Peppermint\Mailbox\Imap\MessageFormatter;
 use Peppermint\Mailbox\Imap\RetryPolicy;
 use Peppermint\Mailbox\Models\MailAccount;
 use Peppermint\Mailbox\Search\Criteria;
+use Peppermint\Mailbox\Support\Frist;
 
 /**
  * Die Suche — das erste der Verben, die dem Vertrag fehlten (#5844).
@@ -490,6 +491,57 @@ describe('Suche ueber alle Ordner (IMAP)', function () {
         [$zeilen, $gesamt] = $klient->searchAll(Criteria::fromArray(['text' => 'x']), limit: 1, perFolder: 2);
 
         expect($zeilen)->toHaveCount(1)->and($gesamt)->toBe(2);
+    });
+});
+
+describe('Suche ueber alle Ordner (IMAP), unvollstaendig', function () {
+    it('gibt heraus, was sie hat, und nennt die Ordner, die fehlen', function () {
+        $postfach = suchPostfach([
+            suchOrdner('INBOX', [], [suchNachricht(1, 'Da', '2026-09-02T10:00:00+00:00')]),
+            suchOrdner('Papierkorb', ['\\Trash'], [suchNachricht(2, 'Weg', '2026-09-02T10:00:00+00:00')]),
+            suchOrdner('Archiv', [], [suchNachricht(3, 'Nicht mehr', '2026-09-01T10:00:00+00:00')]),
+            suchOrdner('Alt', [], [suchNachricht(4, 'Auch nicht', '2026-09-01T10:00:00+00:00')]),
+        ]);
+
+        // Die Uhr springt nach dem ersten Ordner: 31 von 40 s sind weg, die
+        // Reserve von 10 ist angebrochen.
+        $aufrufe = 0;
+        $client = new MailboxClient(
+            account: MailAccount::fromRemote([
+                'id' => 1, 'email' => 'post@example.test', 'password' => 'geheim',
+                'imap_host' => 'imap.example.test', 'auth_type' => 'password',
+                'oauth_access_token' => null, 'oauth_token_expires_at' => null,
+            ]),
+            connector: fn () => $postfach,
+            formatter: loserFormatierer(),
+            frist: Frist::sekunden(40, reserve: 10, uhr: function () use (&$aufrufe) {
+                // Beginn, Pruefung beim Verbinden, erster Ordner — dann spaet.
+                return ++$aufrufe <= 3 ? 0.0 : 31.0;
+            }),
+        );
+
+        [$zeilen, $gesamt, $durchsucht, $ausgelassen] = $client->searchAll(Criteria::fromArray(['text' => 'x']));
+
+        expect(array_column($zeilen, 'subject'))->toBe(['Da'])
+            ->and($gesamt)->toBe(1)
+            ->and($durchsucht)->toBe(1)
+            // Der Papierkorb fehlt hier zu Recht: Er gehoert nie zur Suche.
+            ->and($ausgelassen)->toBe(['Archiv', 'Alt']);
+    });
+
+    it('nennt auch einen Ordner, der sich sperrt', function () {
+        $client = suchKlient(suchPostfach([
+            suchOrdner('INBOX', [], [suchNachricht(1, 'Da', '2026-09-02T10:00:00+00:00')]),
+            suchOrdner('Kaputt', [], [], sperrt: true),
+        ]));
+
+        expect($client->searchAll(Criteria::fromArray(['text' => 'x']))[3])->toBe(['Kaputt']);
+    });
+
+    it('nennt nichts, wenn alles durchsucht ist', function () {
+        $client = suchKlient(suchPostfach([suchOrdner('INBOX')]));
+
+        expect($client->searchAll(Criteria::fromArray(['text' => 'x']))[3])->toBe([]);
     });
 });
 
